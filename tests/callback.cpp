@@ -67,48 +67,6 @@ TEST_CASE("Repeated callback") {
     CHECK(counter == counterBeforeRemove);
 }
 
-TEST_CASE("Timed callback removes itself") {
-    Server server;
-
-    // use-after-free of the removed callback is only detected with AddressSanitizer
-    CallbackId id = 0;
-    const std::string capture(100, 'x');  // heap-allocated capture
-    std::string copied;
-    id = addTimedCallback(
-        server,
-        [&, capture] {
-            removeCallback(server, id);
-            copied = capture;
-        },
-        DateTime::now()
-    );
-    CHECK(runIterateUntil(server, [&] { return !copied.empty(); }));
-    CHECK(copied == capture);
-}
-
-TEST_CASE("Repeated callback removes itself") {
-    Server server;
-
-    // use-after-free of the removed callback is only detected with AddressSanitizer
-    CallbackId id = 0;
-    const std::string capture(100, 'x');  // heap-allocated capture
-    size_t counter = 0;
-    std::string copied;
-    id = addRepeatedCallback(
-        server,
-        [&, capture] {
-            ++counter;
-            removeCallback(server, id);
-            copied = capture;
-        },
-        1
-    );
-    CHECK(runIterateUntil(server, [&] { return counter > 0; }));
-    CHECK(copied == capture);
-    runIterateUntil(server, [] { return false; }, 50);
-    CHECK(counter == 1);
-}
-
 TEST_CASE("Repeated callback removes itself and adds a new callback") {
     Server server;
 

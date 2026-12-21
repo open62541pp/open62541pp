@@ -40,7 +40,8 @@ template <typename T>
 static void invokeCallback([[maybe_unused]] T* connection, void* data, bool remove) {
     assert(data != nullptr);
     auto* context = static_cast<CallbackContext*>(data);
-    const detail::InCallbackGuard guard{context->inCallback};
+    // keep context alive, the callback might erase its own context (e.g. by removing itself)
+    const auto keepAlive = context->weak_from_this().lock();
     if (context->item) {
         [[maybe_unused]] const auto result = detail::tryInvoke(context->item);
     }
