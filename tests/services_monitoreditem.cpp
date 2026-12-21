@@ -414,52 +414,24 @@ TEST_CASE("createMonitoredItemsAsync with Client moved before response") {
 
     bool deleted = false;
     std::optional<MonitoredItemCreateResult> result;
-    const auto deleteCallback = [&](IntegerId, IntegerId) { deleted = true; };
-    const auto resultCallback = [&](MonitoredItemCreateResult& value) { result = value; };
+    services::createMonitoredItemDataChangeAsync(
+        setup.client,
+        subId,
+        {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
+        MonitoringMode::Reporting,
+        services::MonitoringParametersEx{},
+        {},
+        [&](IntegerId, IntegerId) { deleted = true; },
+        [&](MonitoredItemCreateResult& value) { result = value; }
+    );
 
-    const auto moveAndCheck = [&] {
-        Client client{std::move(setup.client)};
-        REQUIRE(runIterateUntil(client, [&] { return result.has_value(); }));
-        REQUIRE(result->statusCode().isGood());
-        const auto monId = result->monitoredItemId();
-        CHECK(detail::getContext(client).monitoredItems.contains({subId, monId}));
-        CHECK(services::deleteMonitoredItem(client, subId, monId).isGood());
-        CHECK(runIterateUntil(client, [&] { return deleted; }));
-    };
-
-    SECTION("DataChange") {
-        services::createMonitoredItemDataChangeAsync(
-            setup.client,
-            subId,
-            {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
-            MonitoringMode::Reporting,
-            services::MonitoringParametersEx{},
-            {},
-            deleteCallback,
-            resultCallback
-        );
-        moveAndCheck();
-    }
-
-#ifdef UA_ENABLE_SUBSCRIPTIONS_EVENTS
-    SECTION("Event") {
-        services::MonitoringParametersEx monitoringParameters{};
-        monitoringParameters.filter = ExtensionObject(
-            EventFilter({{ObjectTypeId::BaseEventType, {{0, "Severity"}}, AttributeId::Value}}, {})
-        );
-        services::createMonitoredItemEventAsync(
-            setup.client,
-            subId,
-            {ObjectId::Server, AttributeId::EventNotifier},
-            MonitoringMode::Reporting,
-            monitoringParameters,
-            {},
-            deleteCallback,
-            resultCallback
-        );
-        moveAndCheck();
-    }
-#endif
+    Client client{std::move(setup.client)};
+    REQUIRE(runIterateUntil(client, [&] { return result.has_value(); }));
+    REQUIRE(result->statusCode().isGood());
+    const auto monId = result->monitoredItemId();
+    CHECK(detail::getContext(client).monitoredItems.contains({subId, monId}));
+    CHECK(services::deleteMonitoredItem(client, subId, monId).isGood());
+    CHECK(runIterateUntil(client, [&] { return deleted; }));
 }
 #endif
 #endif

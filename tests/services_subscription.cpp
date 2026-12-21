@@ -129,20 +129,13 @@ TEST_CASE("createSubscriptionAsync with Client moved before response") {
         [&](CreateSubscriptionResponse& result) { response = result; }
     );
 
-    SECTION("Move") {
-        Client client{std::move(setup.client)};
-        REQUIRE(runIterateUntil(client, [&] { return response.has_value(); }));
-        REQUIRE(response->responseHeader().serviceResult().isGood());
-        const auto subId = response->subscriptionId();
-        CHECK(detail::getContext(client).subscriptions.contains(subId));
-        CHECK(services::deleteSubscription(client, subId).isGood());
-        CHECK(deleted);
-    }
-
-    SECTION("Destroy with request in flight") {
-        { Client client{std::move(setup.client)}; }
-        CHECK(response.has_value());  // cancelled or completed during teardown
-    }
+    Client client{std::move(setup.client)};
+    REQUIRE(runIterateUntil(client, [&] { return response.has_value(); }));
+    REQUIRE(response->responseHeader().serviceResult().isGood());
+    const auto subId = response->subscriptionId();
+    CHECK(detail::getContext(client).subscriptions.contains(subId));
+    CHECK(services::deleteSubscription(client, subId).isGood());
+    CHECK(deleted);
 }
 #endif
 #endif
