@@ -91,6 +91,22 @@ TEMPLATE_TEST_CASE("Connection", "", Client, Server) {
         TestType other;
         TestType connection = std::move(other);
     }
+    SECTION("Move from moved-from") {
+        TestType other;
+        TestType connection{std::move(other)};
+        TestType connection2{std::move(other)};  // NOLINT(*use-after-move)
+        CHECK(connection2.handle() == nullptr);
+        connection = std::move(other);  // NOLINT(*use-after-move)
+        CHECK(connection.handle() == nullptr);
+    }
+    SECTION("Self move assignment") {
+        TestType connection;
+        auto* native = connection.handle();
+        auto& self = connection;
+        connection = std::move(self);
+        CHECK(connection.handle() == native);
+        CHECK(asWrapper(native) == &connection);
+    }
 
     TestType connection;
 

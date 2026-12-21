@@ -209,6 +209,8 @@ private:
         void operator()(UA_Server* server) const noexcept;
     };
 
+    // declared before server_: the native object is destroyed first while its context is still
+    // alive (callbacks during deletion use it)
     std::unique_ptr<detail::ServerContext> context_;
     std::unique_ptr<UA_Server, Deleter> server_;
 };

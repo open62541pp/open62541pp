@@ -1,4 +1,5 @@
 #include <chrono>
+#include <stdexcept>
 #include <string_view>
 #include <thread>
 
@@ -10,6 +11,10 @@
 #include "open62541pp/plugin/accesscontrol_default.hpp"
 #include "open62541pp/plugin/create_certificate.hpp"
 #include "open62541pp/server.hpp"
+#include "open62541pp/services/attribute_highlevel.hpp"
+#include "open62541pp/services/monitoreditem.hpp"
+#include "open62541pp/services/subscription.hpp"
+#include "open62541pp/ua/nodeids.hpp"
 
 #include "helper/server_runner.hpp"
 
@@ -79,6 +84,84 @@ TEST_CASE("Client constructors") {
     SECTION("From native (nullptr)") {
         UA_Client* native{nullptr};
         CHECK_THROWS(Client{native});
+    }
+}
+
+TEST_CASE("Client move assignment") {
+    Server server;
+    ServerRunner serverRunner{server};
+    Client client;
+    client.connect(localServerUrl);
+    UA_Client* native = client.handle();
+
+#ifdef UA_ENABLE_SUBSCRIPTIONS
+    SECTION("Delete callbacks of the old client are invoked") {
+        bool subDeleted = false;
+        bool monDeleted = false;
+        Client* wrapper = nullptr;
+        const auto sub = services::createSubscription(
+            client,
+            services::SubscriptionParameters{},
+            true,
+            {},
+            [&](IntegerId) {
+                subDeleted = true;
+                wrapper = asWrapper(native);
+            }
+        );
+        REQUIRE(sub.responseHeader().serviceResult().isGood());
+        const auto mon = services::createMonitoredItemDataChange(
+            client,
+            sub.subscriptionId(),
+            {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
+            MonitoringMode::Reporting,
+            {},
+            {},
+            [&](IntegerId, IntegerId) { monDeleted = true; }
+        );
+        REQUIRE(mon.statusCode().isGood());
+
+        client = Client{};
+        CHECK(subDeleted);
+        CHECK(monDeleted);
+        // callbacks during teardown see the local that owns the old state
+        CHECK(wrapper != nullptr);
+        CHECK(wrapper != &client);
+    }
+#endif
+
+    SECTION("State callbacks are invoked for their own client only") {
+        int oldDisconnected = 0;
+        client.onDisconnected([&] { oldDisconnected++; });
+
+        Client other;
+        other.connect(localServerUrl);
+        int disconnected = 0;
+        int sessionClosed = 0;
+        other.onDisconnected([&] { disconnected++; });
+        other.onSessionClosed([&] { sessionClosed++; });
+
+        client = std::move(other);
+        CHECK(oldDisconnected == 1);
+        CHECK(disconnected == 0);
+        CHECK(sessionClosed == 0);
+        CHECK(client.isConnected());
+
+        client.disconnect();
+        CHECK(disconnected == 1);
+#if UAPP_OPEN62541_VER_GE(1, 1)
+        CHECK(sessionClosed == 1);  // v1.0 has no transition to session disconnected state
+#endif
+    }
+
+    SECTION("Exception in async handler of the old client is discarded") {
+        services::readValueAsync(
+            client,
+            VariableId::Server_ServerStatus_CurrentTime,
+            [](Result<Variant>&) { throw std::runtime_error{"Error"}; }
+        );
+        client = Client{};
+        CHECK_FALSE(client.isConnected());
     }
 }
 
