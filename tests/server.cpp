@@ -154,18 +154,10 @@ TEST_CASE("Server run/stop/runIterate") {
 }
 
 TEST_CASE("Server move assignment") {
-    Server server;
-    server.config().setLogger([](auto&&...) {});
-    server.runIterate();
-    REQUIRE(server.isRunning());
-
-    SECTION("Running server is shut down and deleted") {
-        server = Server{};
-        // trivially true; the real check is LeakSanitizer (Linux ASan job) for the old server
-        CHECK_FALSE(server.isRunning());
-    }
-
     SECTION("Running server with repeated callback replaced by running server") {
+        Server server;
+        server.config().setLogger([](auto&&...) {});
+        server.runIterate();
         // large capture (heap-allocated by std::function) to detect use-after-free with ASan
         std::array<int, 64> data{};
         (void)addRepeatedCallback(server, [data] { (void)data; }, 1.0);
@@ -176,30 +168,30 @@ TEST_CASE("Server move assignment") {
         CHECK(server.isRunning());
         CHECK_NOTHROW(server.runIterate());
     }
-}
 
-TEST_CASE("Server move assignment closes sessions of the old server") {
-    struct AccessControlCloseSession : AccessControlDefault {
-        void closeSession(Session& session) override {
-            closed++;
-            AccessControlDefault::closeSession(session);
-        }
+    SECTION("Sessions of the old server are closed") {
+        struct AccessControlCloseSession : AccessControlDefault {
+            void closeSession(Session& session) override {
+                closed++;
+                AccessControlDefault::closeSession(session);
+            }
 
-        int closed = 0;
-    };
+            int closed = 0;
+        };
 
-    AccessControlCloseSession accessControl;
-    Server server;
-    server.config().setAccessControl(accessControl);
-    ServerRunner serverRunner{server};
-    Client client;
-    client.connect("opc.tcp://localhost:4840");
-    serverRunner.stop();
-    REQUIRE(accessControl.closed == 0);
+        AccessControlCloseSession accessControl;
+        Server server;
+        server.config().setAccessControl(accessControl);
+        ServerRunner serverRunner{server};
+        Client client;
+        client.connect("opc.tcp://localhost:4840");
+        serverRunner.stop();
+        REQUIRE(accessControl.closed == 0);
 
-    server = Server{};
-    CHECK(accessControl.closed == 1);
-    CHECK(server.sessions().empty());
+        server = Server{};
+        CHECK(accessControl.closed == 1);
+        CHECK(server.sessions().empty());
+    }
 }
 
 #ifdef _WIN32

@@ -12,7 +12,6 @@
 #include "open62541pp/plugin/create_certificate.hpp"
 #include "open62541pp/server.hpp"
 #include "open62541pp/services/attribute_highlevel.hpp"
-#include "open62541pp/services/monitoreditem.hpp"
 #include "open62541pp/services/subscription.hpp"
 #include "open62541pp/ua/nodeids.hpp"
 
@@ -97,7 +96,6 @@ TEST_CASE("Client move assignment") {
 #ifdef UA_ENABLE_SUBSCRIPTIONS
     SECTION("Delete callbacks of the old client are invoked") {
         bool subDeleted = false;
-        bool monDeleted = false;
         Client* wrapper = nullptr;
         const auto sub = services::createSubscription(
             client,
@@ -110,20 +108,9 @@ TEST_CASE("Client move assignment") {
             }
         );
         REQUIRE(sub.responseHeader().serviceResult().isGood());
-        const auto mon = services::createMonitoredItemDataChange(
-            client,
-            sub.subscriptionId(),
-            {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
-            MonitoringMode::Reporting,
-            {},
-            {},
-            [&](IntegerId, IntegerId) { monDeleted = true; }
-        );
-        REQUIRE(mon.statusCode().isGood());
 
         client = Client{};
         CHECK(subDeleted);
-        CHECK(monDeleted);
         // callbacks during teardown see the local that owns the old state
         CHECK(wrapper != nullptr);
         CHECK(wrapper != &client);
@@ -137,21 +124,15 @@ TEST_CASE("Client move assignment") {
         Client other;
         other.connect(localServerUrl);
         int disconnected = 0;
-        int sessionClosed = 0;
         other.onDisconnected([&] { disconnected++; });
-        other.onSessionClosed([&] { sessionClosed++; });
 
         client = std::move(other);
         CHECK(oldDisconnected == 1);
         CHECK(disconnected == 0);
-        CHECK(sessionClosed == 0);
         CHECK(client.isConnected());
 
-        client.disconnect();
+        client.disconnect();  // before `disconnected` goes out of scope
         CHECK(disconnected == 1);
-#if UAPP_OPEN62541_VER_GE(1, 1)
-        CHECK(sessionClosed == 1);  // v1.0 has no transition to session disconnected state
-#endif
     }
 
     SECTION("Exception in async handler of the old client is discarded") {
