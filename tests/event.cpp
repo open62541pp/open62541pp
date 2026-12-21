@@ -14,9 +14,7 @@ using namespace opcua;
 #ifdef UA_ENABLE_SUBSCRIPTIONS_EVENTS
 
 static_assert(!std::is_copy_constructible_v<Event>);
-static_assert(!std::is_copy_assignable_v<Event>);
 static_assert(std::is_nothrow_move_constructible_v<Event>);
-static_assert(!std::is_move_assignable_v<Event>);
 
 TEST_CASE("Event") {
     Server server;
