@@ -92,23 +92,24 @@ void convertMonitoredItemContexts(
     }
 }
 
-template <typename T>
+template <typename Context>
 static void storeMonitoredItemContext(
-    T& connection,
+    Context& connectionContext,
     IntegerId subscriptionId,
     const MonitoredItemCreateResult& result,
     std::unique_ptr<MonitoredItemContext>& context
 ) {
     if (result.statusCode().isGood()) {
         auto* contextPtr = context.get();
-        opcua::detail::getContext(connection)
-            .monitoredItems.insert({subscriptionId, result.monitoredItemId()}, std::move(context));
+        connectionContext.monitoredItems.insert(
+            {subscriptionId, result.monitoredItemId()}, std::move(context)
+        );
         contextPtr->inserted = true;
     }
 }
 
 void storeMonitoredItemContexts(
-    Client& connection,
+    opcua::detail::ClientContext& clientContext,
     IntegerId subscriptionId,
     const CreateMonitoredItemsResponse& response,
     Span<std::unique_ptr<MonitoredItemContext>> contexts
@@ -116,7 +117,7 @@ void storeMonitoredItemContexts(
     if (getServiceResult(response).isGood()) {
         const auto results = response.results();
         for (size_t i = 0; i < results.size(); ++i) {
-            storeMonitoredItemContext(connection, subscriptionId, results[i], contexts[i]);
+            storeMonitoredItemContext(clientContext, subscriptionId, results[i], contexts[i]);
         }
     }
 }
@@ -146,7 +147,9 @@ CreateMonitoredItemsResponse createMonitoredItemsDataChange(
         dataChangeCallbacks.data(),
         deleteCallbacks.data()
     );
-    detail::storeMonitoredItemContexts(connection, request.subscriptionId(), response, contexts);
+    detail::storeMonitoredItemContexts(
+        opcua::detail::getContext(connection), request.subscriptionId(), response, contexts
+    );
     return response;
 }
 
@@ -193,7 +196,7 @@ MonitoredItemCreateResult createMonitoredItemDataChange<Server>(
         context.get(),
         detail::MonitoredItemContext::dataChangeCallbackNativeServer
     );
-    detail::storeMonitoredItemContext(connection, 0U, result, context);
+    detail::storeMonitoredItemContext(opcua::detail::getContext(connection), 0U, result, context);
     return result;
 }
 
@@ -220,7 +223,9 @@ CreateMonitoredItemsResponse createMonitoredItemsEvent(
         eventCallbacks.data(),
         deleteCallbacks.data()
     );
-    detail::storeMonitoredItemContexts(connection, request.subscriptionId(), response, contexts);
+    detail::storeMonitoredItemContexts(
+        opcua::detail::getContext(connection), request.subscriptionId(), response, contexts
+    );
     return response;
 }
 

@@ -7,7 +7,7 @@
 
 #include "open62541pp/async.hpp"
 #include "open62541pp/config.hpp"
-#include "open62541pp/detail/client_utils.hpp"  // getHandle
+#include "open62541pp/detail/client_utils.hpp"  // getContext, getHandle
 #include "open62541pp/detail/open62541/client.h"
 #include "open62541pp/exception.hpp"
 #include "open62541pp/services/detail/async_hook.hpp"
@@ -86,7 +86,9 @@ std::unique_ptr<SubscriptionContext> createSubscriptionContext(
 );
 
 void storeSubscriptionContext(
-    Client& connection, IntegerId subscriptionId, std::unique_ptr<SubscriptionContext>&& context
+    opcua::detail::ClientContext& clientContext,
+    IntegerId subscriptionId,
+    std::unique_ptr<SubscriptionContext>&& context
 );
 }  // namespace detail
 
@@ -152,10 +154,12 @@ auto createSubscriptionAsync(
             ));
         },
         detail::HookToken(
-            [&, context = std::move(context)](const CreateSubscriptionResponse& response) mutable {
+            // the Client wrapper might be moved before the response arrives, its context is stable
+            [&clientContext = opcua::detail::getContext(connection),
+             context = std::move(context)](const CreateSubscriptionResponse& response) mutable {
                 if (detail::getServiceResult(response).isGood()) {
                     detail::storeSubscriptionContext(
-                        connection, response.subscriptionId(), std::move(context)
+                        clientContext, response.subscriptionId(), std::move(context)
                     );
                 }
             },

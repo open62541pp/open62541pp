@@ -29,9 +29,11 @@ std::unique_ptr<SubscriptionContext> createSubscriptionContext(
 }
 
 void storeSubscriptionContext(
-    Client& connection, IntegerId subscriptionId, std::unique_ptr<SubscriptionContext>&& context
+    opcua::detail::ClientContext& clientContext,
+    IntegerId subscriptionId,
+    std::unique_ptr<SubscriptionContext>&& context
 ) {
-    opcua::detail::getContext(connection).subscriptions.insert(subscriptionId, std::move(context));
+    clientContext.subscriptions.insert(subscriptionId, std::move(context));
 }
 
 }  // namespace detail
@@ -53,7 +55,9 @@ CreateSubscriptionResponse createSubscription(
         detail::SubscriptionContext::deleteCallbackNative
     );
     if (detail::getServiceResult(response).isGood()) {
-        detail::storeSubscriptionContext(connection, response.subscriptionId(), std::move(context));
+        detail::storeSubscriptionContext(
+            opcua::detail::getContext(connection), response.subscriptionId(), std::move(context)
+        );
     }
     return response;
 }

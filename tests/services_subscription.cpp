@@ -1,3 +1,5 @@
+#include <optional>
+
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -110,4 +112,37 @@ TEMPLATE_TEST_CASE("Subscription service set", "", Client, Async<Client>) {
         CHECK(deleted == true);
     }
 }
+
+#if UAPP_HAS_ASYNC_SUBSCRIPTIONS
+TEST_CASE("createSubscriptionAsync with Client moved before response") {
+    ServerClientSetup setup;
+    setup.client.connect(setup.endpointUrl);
+
+    bool deleted = false;
+    std::optional<CreateSubscriptionResponse> response;
+    services::createSubscriptionAsync(
+        setup.client,
+        services::SubscriptionParameters{},
+        true,
+        {},
+        [&](IntegerId) { deleted = true; },
+        [&](CreateSubscriptionResponse& result) { response = result; }
+    );
+
+    SECTION("Move") {
+        Client client{std::move(setup.client)};
+        REQUIRE(runIterateUntil(client, [&] { return response.has_value(); }));
+        REQUIRE(response->responseHeader().serviceResult().isGood());
+        const auto subId = response->subscriptionId();
+        CHECK(detail::getContext(client).subscriptions.contains(subId));
+        CHECK(services::deleteSubscription(client, subId).isGood());
+        CHECK(deleted);
+    }
+
+    SECTION("Destroy with request in flight") {
+        { Client client{std::move(setup.client)}; }
+        CHECK(response.has_value());  // cancelled or completed during teardown
+    }
+}
+#endif
 #endif

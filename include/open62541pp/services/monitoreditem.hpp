@@ -8,7 +8,7 @@
 
 #include "open62541pp/async.hpp"
 #include "open62541pp/config.hpp"
-#include "open62541pp/detail/client_utils.hpp"  // getHandle
+#include "open62541pp/detail/client_utils.hpp"  // getContext, getHandle
 #include "open62541pp/services/detail/async_hook.hpp"
 #include "open62541pp/services/detail/async_transform.hpp"
 #include "open62541pp/services/detail/client_service.hpp"
@@ -125,7 +125,7 @@ void convertMonitoredItemContexts(
 ) noexcept;
 
 void storeMonitoredItemContexts(
-    Client& connection,
+    opcua::detail::ClientContext& clientContext,
     IntegerId subscriptionId,
     const CreateMonitoredItemsResponse& response,
     Span<std::unique_ptr<MonitoredItemContext>> contexts
@@ -198,10 +198,13 @@ auto createMonitoredItemsDataChangeAsync(
             ));
         },
         detail::HookToken(
-            [&connection,
+            // the Client wrapper might be moved before the response arrives, its context is stable
+            [&clientContext = opcua::detail::getContext(connection),
              subscriptionId = request.subscriptionId(),
              contexts = std::move(contexts)](const auto& response) mutable {
-                detail::storeMonitoredItemContexts(connection, subscriptionId, response, contexts);
+                detail::storeMonitoredItemContexts(
+                    clientContext, subscriptionId, response, contexts
+                );
             },
             std::forward<CompletionToken>(token)
         ),
@@ -340,10 +343,13 @@ auto createMonitoredItemsEventAsync(
             ));
         },
         detail::HookToken(
-            [&connection,
+            // the Client wrapper might be moved before the response arrives, its context is stable
+            [&clientContext = opcua::detail::getContext(connection),
              subscriptionId = request.subscriptionId(),
              contexts = std::move(contexts)](const auto& response) mutable {
-                detail::storeMonitoredItemContexts(connection, subscriptionId, response, contexts);
+                detail::storeMonitoredItemContexts(
+                    clientContext, subscriptionId, response, contexts
+                );
             },
             std::forward<CompletionToken>(token)
         ),
