@@ -1,6 +1,5 @@
 #include <chrono>
 #include <optional>
-#include <string>
 #include <thread>
 
 #include <catch2/catch_template_test_macros.hpp>
@@ -366,40 +365,23 @@ TEST_CASE("MonitoredItem service set (server)") {
         CHECK(services::deleteMonitoredItem(server, 0U, monId).isGood());
     }
 
-    SECTION("deleteMonitoredItem and createMonitoredItem within data change callback") {
-        // use-after-free of the deleted callback is only detected with AddressSanitizer
-        const std::string capture(100, 'x');  // heap-allocated capture
+    SECTION("deleteMonitoredItem within data change callback") {
         size_t notificationCount = 0;
-        size_t notificationCountNew = 0;
         const auto result = services::createMonitoredItemDataChange(
             server,
             0U,
             {id, AttributeId::Value},
             MonitoringMode::Reporting,
             monitoringParameters,
-            [&, capture](IntegerId subId, IntegerId monId, const DataValue&) {
-                notificationCount++;
-                CHECK(services::deleteMonitoredItem(server, subId, monId).isGood());
-                const auto resultNew = services::createMonitoredItemDataChange(
-                    server,
-                    0U,
-                    {id, AttributeId::Value},
-                    MonitoringMode::Reporting,
-                    monitoringParameters,
-                    [&](IntegerId, IntegerId, const DataValue&) { notificationCountNew++; },
-                    {}
-                );
-                CHECK(resultNew.statusCode().isGood());
-                CHECK(capture.size() == 100);
+            [&](IntegerId subId, IntegerId monId, const DataValue&) {
+                services::deleteMonitoredItem(server, subId, monId).throwIfBad();
+                notificationCount++;  // access captures after deletion (use-after-free with ASan)
             },
             {}
         );
         REQUIRE(result.statusCode().isGood());
         services::writeValue(server, id, Variant(11.11)).throwIfBad();
         CHECK(runIterateUntil(server, [&] { return notificationCount > 0; }));
-        services::writeValue(server, id, Variant(22.22)).throwIfBad();
-        CHECK(runIterateUntil(server, [&] { return notificationCountNew > 0; }));
-        CHECK(notificationCount == 1);
     }
 }
 

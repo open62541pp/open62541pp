@@ -292,7 +292,7 @@ StatusCode deleteMonitoredItem<Server>(
     Server& connection, [[maybe_unused]] IntegerId subscriptionId, IntegerId monitoredItemId
 ) {
     const auto status = UA_Server_deleteMonitoredItem(connection.handle(), monitoredItemId);
-    opcua::detail::getContext(connection).monitoredItems.erase({0U, monitoredItemId});
+    opcua::detail::getContext(connection).monitoredItems.markStale({0U, monitoredItemId});
     return status;
 }
 
