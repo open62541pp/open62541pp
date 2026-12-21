@@ -11,13 +11,13 @@ namespace opcua {
 #ifdef UA_ENABLE_SUBSCRIPTIONS_EVENTS
 
 Event::Event(Server& connection, const NodeId& eventType)
-    : connection_{&connection} {
+    : native_{connection.handle()} {
     throwIfBad(UA_Server_createEvent(connection.handle(), eventType, id_.handle()));
 }
 
 Event::~Event() {
     if (!id().isNull()) {
-        UA_Server_deleteNode(connection().handle(), id(), true /* deleteReferences */);
+        UA_Server_deleteNode(native_, id(), true /* deleteReferences */);
     }
 }
 
@@ -63,6 +63,14 @@ NodeId Event::release() noexcept {
 }
 
 #endif
+
+Server& Event::connection() noexcept {
+    return *asWrapper(native_);
+}
+
+const Server& Event::connection() const noexcept {
+    return *asWrapper(native_);
+}
 
 bool operator==(const Event& lhs, const Event& rhs) noexcept {
     return (lhs.connection() == rhs.connection()) && (lhs.id() == rhs.id());

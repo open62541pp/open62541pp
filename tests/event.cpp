@@ -1,4 +1,6 @@
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -10,6 +12,11 @@
 using namespace opcua;
 
 #ifdef UA_ENABLE_SUBSCRIPTIONS_EVENTS
+
+static_assert(!std::is_copy_constructible_v<Event>);
+static_assert(!std::is_copy_assignable_v<Event>);
+static_assert(std::is_nothrow_move_constructible_v<Event>);
+static_assert(!std::is_move_assignable_v<Event>);
 
 TEST_CASE("Event") {
     Server server;
@@ -24,6 +31,16 @@ TEST_CASE("Event") {
         // delete event
         event = nullptr;
         CHECK(services::readNodeId(server, id).code() == UA_STATUSCODE_BADNODEIDUNKNOWN);
+    }
+
+    SECTION("Remove node representation after server move") {
+        auto event = std::make_unique<Event>(server);
+        const auto id = event->id();
+        Server moved{std::move(server)};
+        CHECK(&event->connection() == &moved);
+
+        event = nullptr;
+        CHECK(services::readNodeId(moved, id).code() == UA_STATUSCODE_BADNODEIDUNKNOWN);
     }
 
     SECTION("Create and trigger event") {
