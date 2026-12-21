@@ -40,6 +40,7 @@ template <typename T>
 static void invokeCallback([[maybe_unused]] T* connection, void* data, bool remove) {
     assert(data != nullptr);
     auto* context = static_cast<CallbackContext*>(data);
+    const detail::InCallbackGuard guard{context->inCallback};
     if (context->item) {
         [[maybe_unused]] const auto result = detail::tryInvoke(context->item);
     }
@@ -68,7 +69,8 @@ static UA_DateTime toMonotonic(UA_DateTime date) noexcept {
 
 template <typename T>
 CallbackId addTimedCallback(T& connection, TimedCallback callback, DateTime date) {
-    auto context = std::make_unique<CallbackContext>(CallbackContext{false, std::move(callback)});
+    auto context = std::make_unique<CallbackContext>();
+    context->item = std::move(callback);
     CallbackId callbackId = 0;
     const auto status = CallbackFunctions<T>::addTimedCallback(
         connection.handle(), timedCallback, context.get(), toMonotonic(date), &callbackId
@@ -82,7 +84,8 @@ template <typename T>
 CallbackId addRepeatedCallback(
     T& connection, RepeatedCallback callback, double intervalMilliseconds
 ) {
-    auto context = std::make_unique<CallbackContext>(CallbackContext{false, std::move(callback)});
+    auto context = std::make_unique<CallbackContext>();
+    context->item = std::move(callback);
     CallbackId callbackId = 0;
     const auto status = CallbackFunctions<T>::addRepeatedCallback(
         connection.handle(), repeatedCallback, context.get(), intervalMilliseconds, &callbackId

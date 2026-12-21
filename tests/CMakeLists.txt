@@ -22,6 +22,7 @@ add_executable(
     client_server_common.cpp
     client_service.cpp
     client.cpp
+    contextmap.cpp
     datatype.cpp
     event.cpp
     exception.cpp
