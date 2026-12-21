@@ -1,10 +1,9 @@
 #pragma once
 
-#include <atomic>
 #include <functional>
+#include <memory>
 
 #include "open62541pp/config.hpp"
-#include "open62541pp/detail/contextmap.hpp"  // InCallbackGuard
 #include "open62541pp/services/detail/callbackadapter.hpp"
 #include "open62541pp/ua/types.hpp"  // IntegerId, StatusChangeNotification
 #include "open62541pp/wrapper.hpp"  // asWrapper
@@ -15,9 +14,8 @@ struct UA_Client;
 
 namespace opcua::services::detail {
 
-struct SubscriptionContext : CallbackAdapter {
+struct SubscriptionContext : CallbackAdapter, std::enable_shared_from_this<SubscriptionContext> {
     bool stale{false};
-    std::atomic<int> inCallback{0};
     std::function<void(IntegerId subId, StatusChangeNotification&)> statusChangeCallback;
     std::function<void(IntegerId subId)> deleteCallback;
 
@@ -29,7 +27,8 @@ struct SubscriptionContext : CallbackAdapter {
     ) noexcept {
         if (subContext != nullptr && notification != nullptr) {
             auto* self = static_cast<SubscriptionContext*>(subContext);
-            const opcua::detail::InCallbackGuard guard{self->inCallback};
+            // keep context alive, the callback might erase its own context
+            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(
                 self->statusChangeCallback,
                 subId,
@@ -43,7 +42,7 @@ struct SubscriptionContext : CallbackAdapter {
     ) noexcept {
         if (subContext != nullptr) {
             auto* self = static_cast<SubscriptionContext*>(subContext);
-            const opcua::detail::InCallbackGuard guard{self->inCallback};
+            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(self->deleteCallback, subId);
             self->stale = true;
         }

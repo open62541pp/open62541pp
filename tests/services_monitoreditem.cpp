@@ -371,7 +371,6 @@ TEST_CASE("MonitoredItem service set (server)") {
         const std::string capture(100, 'x');  // heap-allocated capture
         size_t notificationCount = 0;
         size_t notificationCountNew = 0;
-        std::string copied;
         const auto result = services::createMonitoredItemDataChange(
             server,
             0U,
@@ -381,7 +380,6 @@ TEST_CASE("MonitoredItem service set (server)") {
             [&, capture](IntegerId subId, IntegerId monId, const DataValue&) {
                 notificationCount++;
                 CHECK(services::deleteMonitoredItem(server, subId, monId).isGood());
-                // insert calls eraseStale, which must skip the deleted item in its callback
                 const auto resultNew = services::createMonitoredItemDataChange(
                     server,
                     0U,
@@ -392,14 +390,13 @@ TEST_CASE("MonitoredItem service set (server)") {
                     {}
                 );
                 CHECK(resultNew.statusCode().isGood());
-                copied = capture;
+                CHECK(capture.size() == 100);
             },
             {}
         );
         REQUIRE(result.statusCode().isGood());
         services::writeValue(server, id, Variant(11.11)).throwIfBad();
         CHECK(runIterateUntil(server, [&] { return notificationCount > 0; }));
-        CHECK(copied == capture);
         services::writeValue(server, id, Variant(22.22)).throwIfBad();
         CHECK(runIterateUntil(server, [&] { return notificationCountNew > 0; }));
         CHECK(notificationCount == 1);

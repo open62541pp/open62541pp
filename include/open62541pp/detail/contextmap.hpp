@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <functional>  // invoke
 #include <map>
 #include <memory>
@@ -27,54 +26,18 @@ template <typename T>
 struct IsStaleable<T, std::void_t<decltype(std::declval<T>().stale)>>
     : std::is_same<decltype(std::declval<T>().stale), bool> {};
 
-/**
- * RAII guard to mark a context object as being in a callback.
- *
- * A callback might delete its own context object from within the callback (same-thread
- * re-entrancy), e.g. a callback removing itself. Staleable context objects therefore have an
- * `inCallback` counter, which is incremented by this guard while the callback is running. The
- * `ContextMap` does not delete objects in a callback, but marks them stale instead. They are
- * removed later by `ContextMap::eraseStale`.
- *
- * This does not guard against removal from other threads. Those are serialized by open62541's
- * locks (with UA_MULTITHREADING) or unsupported otherwise.
- * `ContextMap::insert` could still replace an object in a callback if its key is reused. This is
- * not expected: open62541 assigns timer and server monitored item ids monotonically (client
- * monitored item ids are assigned by the remote server).
- */
-class InCallbackGuard {
-public:
-    explicit InCallbackGuard(std::atomic<int>& counter) noexcept
-        : counter_{counter} {
-        ++counter_;
-    }
-
-    ~InCallbackGuard() {
-        --counter_;
-    }
-
-    InCallbackGuard(const InCallbackGuard&) = delete;
-    InCallbackGuard(InCallbackGuard&&) = delete;
-    InCallbackGuard& operator=(const InCallbackGuard&) = delete;
-    InCallbackGuard& operator=(InCallbackGuard&&) = delete;
-
-private:
-    std::atomic<int>& counter_;
-};
-
 template <typename T>
-struct Staleable {
+struct Staleable : std::enable_shared_from_this<Staleable<T>> {
     bool stale{false};
-    std::atomic<int> inCallback{0};
     T item;
 };
 
 /**
  * Thread-safe map for context objects.
  * Context objects are reference as `void*` pointers in open62541 functions/callbacks. To prevent
- * pointer-invalidation, the objects are stored as unique pointers.
+ * pointer-invalidation, the objects are stored as shared pointers, so callbacks can keep their
+ * context alive while it is erased from the map (e.g. a callback removing itself).
  * Stale objects will be removed when new objects are stored in the map.
- * Staleable objects in a callback (see `InCallbackGuard`) are not erased but marked stale.
  */
 template <typename Key, typename Item>
 class ContextMap {
@@ -85,7 +48,7 @@ public:
         auto lock = acquireLock();
         auto& item = map_[key];
         if (item == nullptr) {
-            item = std::make_unique<Item>();  // allocate item if empty
+            item = std::make_shared<Item>();  // allocate item if empty
         }
         return item.get();
     }
@@ -99,13 +62,6 @@ public:
 
     size_t erase(Key key) {
         auto lock = acquireLock();
-        if constexpr (IsStaleable<Item>::value) {
-            auto it = map_.find(key);
-            if (it != map_.end() && it->second->inCallback > 0) {
-                it->second->stale = true;  // defer erase until the callback returns
-                return 1;
-            }
-        }
         return map_.erase(key);
     }
 
@@ -114,7 +70,7 @@ public:
             auto lock = acquireLock();
             const size_t count = map_.size();
             for (auto it = map_.begin(); it != map_.end();) {
-                if (it->second->inCallback == 0 && it->second->stale) {
+                if (it->second->stale) {
                     it = map_.erase(it);
                 } else {
                     ++it;
@@ -152,7 +108,7 @@ private:
         return std::scoped_lock(mutex_);
     }
 
-    std::map<Key, std::unique_ptr<Item>> map_;
+    std::map<Key, std::shared_ptr<Item>> map_;
     mutable std::mutex mutex_;
 };
 
