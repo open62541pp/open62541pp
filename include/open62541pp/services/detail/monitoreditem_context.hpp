@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <memory>
 
 #include "open62541pp/services/detail/callbackadapter.hpp"
 #include "open62541pp/span.hpp"
@@ -14,7 +13,7 @@ struct UA_Server;
 
 namespace opcua::services::detail {
 
-struct MonitoredItemContext : CallbackAdapter, std::enable_shared_from_this<MonitoredItemContext> {
+struct MonitoredItemContext : CallbackAdapter {
     bool stale{false};
     bool inserted{false};
     ReadValueId itemToMonitor;
@@ -36,8 +35,6 @@ struct MonitoredItemContext : CallbackAdapter, std::enable_shared_from_this<Moni
             if (!self->inserted) {
                 return;  // avoid immediate callbacks before insertion
             }
-            // keep context alive, the callback might erase its own context
-            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(self->dataChangeCallback, 0U, monId, asWrapper<DataValue>(*value));
         }
     }
@@ -55,7 +52,6 @@ struct MonitoredItemContext : CallbackAdapter, std::enable_shared_from_this<Moni
             if (!self->inserted) {
                 return;  // avoid immediate callbacks before insertion
             }
-            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(self->dataChangeCallback, subId, monId, asWrapper<DataValue>(*value));
         }
     }
@@ -74,7 +70,6 @@ struct MonitoredItemContext : CallbackAdapter, std::enable_shared_from_this<Moni
             if (!self->inserted) {
                 return;  // avoid immediate callbacks before insertion
             }
-            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(
                 self->eventCallback,
                 subId,
@@ -93,7 +88,6 @@ struct MonitoredItemContext : CallbackAdapter, std::enable_shared_from_this<Moni
     ) noexcept {
         if (monContext != nullptr) {
             auto* self = static_cast<MonitoredItemContext*>(monContext);
-            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(self->deleteCallback, subId, monId);
             self->stale = true;
         }

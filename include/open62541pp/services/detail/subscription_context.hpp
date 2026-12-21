@@ -1,7 +1,6 @@
 #pragma once
 
 #include <functional>
-#include <memory>
 
 #include "open62541pp/config.hpp"
 #include "open62541pp/services/detail/callbackadapter.hpp"
@@ -14,7 +13,7 @@ struct UA_Client;
 
 namespace opcua::services::detail {
 
-struct SubscriptionContext : CallbackAdapter, std::enable_shared_from_this<SubscriptionContext> {
+struct SubscriptionContext : CallbackAdapter {
     bool stale{false};
     std::function<void(IntegerId subId, StatusChangeNotification&)> statusChangeCallback;
     std::function<void(IntegerId subId)> deleteCallback;
@@ -27,8 +26,6 @@ struct SubscriptionContext : CallbackAdapter, std::enable_shared_from_this<Subsc
     ) noexcept {
         if (subContext != nullptr && notification != nullptr) {
             auto* self = static_cast<SubscriptionContext*>(subContext);
-            // keep context alive, the callback might erase its own context
-            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(
                 self->statusChangeCallback,
                 subId,
@@ -42,7 +39,6 @@ struct SubscriptionContext : CallbackAdapter, std::enable_shared_from_this<Subsc
     ) noexcept {
         if (subContext != nullptr) {
             auto* self = static_cast<SubscriptionContext*>(subContext);
-            const auto keepAlive = self->weak_from_this().lock();
             self->invoke(self->deleteCallback, subId);
             self->stale = true;
         }

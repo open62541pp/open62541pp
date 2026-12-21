@@ -27,16 +27,15 @@ struct IsStaleable<T, std::void_t<decltype(std::declval<T>().stale)>>
     : std::is_same<decltype(std::declval<T>().stale), bool> {};
 
 template <typename T>
-struct Staleable : std::enable_shared_from_this<Staleable<T>> {
-    bool stale{false};
+struct Staleable {
+    bool stale;
     T item;
 };
 
 /**
  * Thread-safe map for context objects.
  * Context objects are reference as `void*` pointers in open62541 functions/callbacks. To prevent
- * pointer-invalidation, the objects are stored as shared pointers, so callbacks can keep their
- * context alive while it is erased from the map (e.g. a callback removing itself).
+ * pointer-invalidation, the objects are stored as unique pointers.
  * Stale objects will be removed when new objects are stored in the map.
  */
 template <typename Key, typename Item>
@@ -48,7 +47,7 @@ public:
         auto lock = acquireLock();
         auto& item = map_[key];
         if (item == nullptr) {
-            item = std::make_shared<Item>();  // allocate item if empty
+            item = std::make_unique<Item>();  // allocate item if empty
         }
         return item.get();
     }
@@ -60,9 +59,12 @@ public:
         return map_.insert_or_assign(key, std::move(item)).first->second.get();
     }
 
-    size_t erase(Key key) {
+    /// Mark element as stale, it will be erased with the next call of `eraseStale`
+    void markStale(Key key) {
         auto lock = acquireLock();
-        return map_.erase(key);
+        if (auto it = map_.find(key); it != map_.end()) {
+            it->second->stale = true;
+        }
     }
 
     size_t eraseStale() {
@@ -108,7 +110,7 @@ private:
         return std::scoped_lock(mutex_);
     }
 
-    std::map<Key, std::shared_ptr<Item>> map_;
+    std::map<Key, std::unique_ptr<Item>> map_;
     mutable std::mutex mutex_;
 };
 
