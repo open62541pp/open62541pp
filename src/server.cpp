@@ -354,7 +354,12 @@ void Server::run() {
             context().exceptionCatcher.rethrow();
         }
     } catch (...) {
-        context().running = false;
+        // shut down, unless a concurrent stop() took over (it shuts down once mutexRun is released)
+        const std::scoped_lock startupLock{context().mutexStartup};
+        if (context().running) {
+            context().running = false;
+            UA_Server_run_shutdown(handle());
+        }
         throw;
     }
 }
