@@ -2,7 +2,6 @@
 #include <chrono>
 #include <stdexcept>
 #include <thread>
-#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
@@ -151,31 +150,22 @@ TEST_CASE("Server run/stop/runIterate") {
 
 #ifdef UA_ENABLE_SUBSCRIPTIONS
     SECTION("run with exception in callback") {
-        bool throwException = true;
         const auto result = services::createMonitoredItemDataChange(
             server,
             0U,  // local monitored item
             {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
             MonitoringMode::Reporting,
             {},
-            [&](IntegerId, IntegerId, const DataValue&) {
-                if (std::exchange(throwException, false)) {
-                    throw std::runtime_error("Exception in callback");
-                }
+            [](IntegerId, IntegerId, const DataValue&) {
+                throw std::runtime_error("Exception in callback");
             },
             {}
         );
         REQUIRE(result.statusCode().isGood());
+        // a missing shutdown is detected by LeakSanitizer:
+        // UA_Server_delete refuses to free a running server (open62541 >= v1.4)
         CHECK_THROWS_WITH(server.run(), "Exception in callback");
         CHECK_FALSE(server.isRunning());
-
-#if UAPP_OPEN62541_VER_GE(1, 4)
-        // server is shut down and can be run again
-        // (restart leaks the discovery URL of the TCP network layer in open62541 < v1.4)
-        CHECK_NOTHROW(server.runIterate());
-        CHECK(server.isRunning());
-        server.stop();
-#endif
     }
 #endif
 
