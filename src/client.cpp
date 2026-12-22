@@ -262,7 +262,9 @@ static void updateLoggerStackPointer([[maybe_unused]] UA_ClientConfig& config) n
 }
 
 static void setWrapperAsContextPointer(Client& client) noexcept {
-    client.config()->clientContext = &client;
+    if (client.handle() != nullptr) {
+        client.config()->clientContext = &client;
+    }
 }
 
 Client::Client()
@@ -300,6 +302,8 @@ Client::Client(Client&& other) noexcept
 
 Client& Client::operator=(Client&& other) noexcept {
     if (this != &other) {
+        // destroy the old state at scope exit: native client first, then its context
+        const Client old{std::move(*this)};
         context_ = std::move(other.context_);
         client_ = std::move(other.client_);
         setWrapperAsContextPointer(*this);

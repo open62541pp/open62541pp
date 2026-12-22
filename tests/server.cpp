@@ -1,10 +1,13 @@
 #include <array>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 
+#include "open62541pp/callback.hpp"
+#include "open62541pp/client.hpp"
 #include "open62541pp/config.hpp"
 #include "open62541pp/datatype.hpp"
 #include "open62541pp/detail/open62541/server.h"
@@ -13,7 +16,10 @@
 #include "open62541pp/plugin/accesscontrol_default.hpp"
 #include "open62541pp/plugin/nodestore.hpp"
 #include "open62541pp/server.hpp"
+#include "open62541pp/services/monitoreditem.hpp"
 #include "open62541pp/types.hpp"
+
+#include "helper/server_runner.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -146,7 +152,69 @@ TEST_CASE("Server run/stop/runIterate") {
         server.stop();  // should do nothing
     }
 
+#ifdef UA_ENABLE_SUBSCRIPTIONS
+    SECTION("run with exception in callback") {
+        const auto result = services::createMonitoredItemDataChange(
+            server,
+            0U,  // local monitored item
+            {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
+            MonitoringMode::Reporting,
+            {},
+            [](IntegerId, IntegerId, const DataValue&) {
+                throw std::runtime_error("Exception in callback");
+            },
+            {}
+        );
+        REQUIRE(result.statusCode().isGood());
+        // a missing shutdown is detected by LeakSanitizer:
+        // UA_Server_delete refuses to free a running server (open62541 >= v1.4)
+        CHECK_THROWS_WITH(server.run(), "Exception in callback");
+        CHECK_FALSE(server.isRunning());
+    }
+#endif
+
     CHECK_FALSE(server.isRunning());
+}
+
+TEST_CASE("Server move assignment") {
+    SECTION("Running server with repeated callback replaced by running server") {
+        Server server;
+        server.config().setLogger([](auto&&...) {});
+        server.runIterate();
+        // large capture (heap-allocated by std::function) to detect use-after-free with ASan
+        std::array<int, 64> data{};
+        (void)addRepeatedCallback(server, [data] { (void)data; }, 1.0);
+        Server other{ServerConfig{4841}};
+        other.config().setLogger([](auto&&...) {});
+        other.runIterate();
+        server = std::move(other);
+        CHECK(server.isRunning());
+        CHECK_NOTHROW(server.runIterate());
+    }
+
+    SECTION("Sessions of the old server are closed") {
+        struct AccessControlCloseSession : AccessControlDefault {
+            void closeSession(Session& session) override {
+                closed++;
+                AccessControlDefault::closeSession(session);
+            }
+
+            int closed = 0;
+        };
+
+        AccessControlCloseSession accessControl;
+        Server server;
+        server.config().setAccessControl(accessControl);
+        ServerRunner serverRunner{server};
+        Client client;
+        client.connect("opc.tcp://localhost:4840");
+        serverRunner.stop();
+        REQUIRE(accessControl.closed == 0);
+
+        server = Server{};
+        CHECK(accessControl.closed == 1);
+        CHECK(server.sessions().empty());
+    }
 }
 
 #ifdef _WIN32

@@ -215,6 +215,9 @@ static void updateLoggerStackPointer([[maybe_unused]] UA_ServerConfig& config) n
 }
 
 static void setWrapperAsContextPointer(Server& server) noexcept {
+    if (server.handle() == nullptr) {
+        return;
+    }
 #if UAPP_OPEN62541_VER_GE(1, 3)
     server.config()->context = &server;
 #else
@@ -262,6 +265,8 @@ Server::Server(Server&& other) noexcept
 
 Server& Server::operator=(Server&& other) noexcept {
     if (this != &other) {
+        // destroy the old state at scope exit: native server first, then its context
+        const Server old{std::move(*this)};
         context_ = std::move(other.context_);
         server_ = std::move(other.server_);
         setWrapperAsContextPointer(*this);
@@ -354,7 +359,12 @@ void Server::run() {
             context().exceptionCatcher.rethrow();
         }
     } catch (...) {
-        context().running = false;
+        // shut down, unless a concurrent stop() took over (it shuts down once mutexRun is released)
+        const std::scoped_lock startupLock{context().mutexStartup};
+        if (context().running) {
+            context().running = false;
+            UA_Server_run_shutdown(handle());
+        }
         throw;
     }
 }
