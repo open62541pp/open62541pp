@@ -80,6 +80,7 @@ struct AsyncResult<UseFutureToken, T> {
  * Deferred completion token type.
  * The token is used to indicate that an asynchronous operation should return a function object to
  * lazily launch the operation.
+ * The connection must not be moved or destroyed before the deferred operation is launched.
  */
 struct UseDeferredToken {};
 

@@ -1,10 +1,12 @@
 #include <chrono>
+#include <optional>
 #include <thread>
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "open62541pp/config.hpp"
+#include "open62541pp/detail/client_context.hpp"
 #include "open62541pp/event.hpp"
 #include "open62541pp/services/attribute_highlevel.hpp"  // writeValue
 #include "open62541pp/services/monitoreditem.hpp"
@@ -382,4 +384,36 @@ TEST_CASE("MonitoredItem service set (server)") {
         CHECK(runIterateUntil(server, [&] { return notificationCount > 0; }));
     }
 }
+
+#if UAPP_HAS_ASYNC_SUBSCRIPTIONS
+TEST_CASE("createMonitoredItemsAsync with Client moved before response") {
+    ServerClientSetup setup;
+    setup.client.connect(setup.endpointUrl);
+
+    const auto subId =
+        services::createSubscription(setup.client, services::SubscriptionParameters{}, true, {}, {})
+            .subscriptionId();
+
+    bool deleted = false;
+    std::optional<MonitoredItemCreateResult> result;
+    services::createMonitoredItemDataChangeAsync(
+        setup.client,
+        subId,
+        {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
+        MonitoringMode::Reporting,
+        services::MonitoringParametersEx{},
+        {},
+        [&](IntegerId, IntegerId) { deleted = true; },
+        [&](MonitoredItemCreateResult& value) { result = value; }
+    );
+
+    Client client{std::move(setup.client)};
+    REQUIRE(runIterateUntil(client, [&] { return result.has_value(); }));
+    REQUIRE(result->statusCode().isGood());
+    const auto monId = result->monitoredItemId();
+    CHECK(detail::getContext(client).monitoredItems.contains({subId, monId}));
+    CHECK(services::deleteMonitoredItem(client, subId, monId).isGood());
+    CHECK(runIterateUntil(client, [&] { return deleted; }));
+}
+#endif
 #endif
