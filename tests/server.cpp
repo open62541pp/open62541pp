@@ -1,5 +1,6 @@
 #include <array>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,6 +16,7 @@
 #include "open62541pp/plugin/accesscontrol_default.hpp"
 #include "open62541pp/plugin/nodestore.hpp"
 #include "open62541pp/server.hpp"
+#include "open62541pp/services/monitoreditem.hpp"
 #include "open62541pp/types.hpp"
 
 #include "helper/server_runner.hpp"
@@ -149,6 +151,27 @@ TEST_CASE("Server run/stop/runIterate") {
         server.stop();
         server.stop();  // should do nothing
     }
+
+#ifdef UA_ENABLE_SUBSCRIPTIONS
+    SECTION("run with exception in callback") {
+        const auto result = services::createMonitoredItemDataChange(
+            server,
+            0U,  // local monitored item
+            {VariableId::Server_ServerStatus_CurrentTime, AttributeId::Value},
+            MonitoringMode::Reporting,
+            {},
+            [](IntegerId, IntegerId, const DataValue&) {
+                throw std::runtime_error("Exception in callback");
+            },
+            {}
+        );
+        REQUIRE(result.statusCode().isGood());
+        // a missing shutdown is detected by LeakSanitizer:
+        // UA_Server_delete refuses to free a running server (open62541 >= v1.4)
+        CHECK_THROWS_WITH(server.run(), "Exception in callback");
+        CHECK_FALSE(server.isRunning());
+    }
+#endif
 
     CHECK_FALSE(server.isRunning());
 }
