@@ -52,6 +52,8 @@ void changeRepeatedCallbackInterval(
 
 /**
  * Remove a previously registered callback.
+ * A callback may remove itself, but must not add new callbacks afterwards within the same
+ * invocation (this would free the context of the running callback).
  * @param connection Instance of type Client or Server
  * @param callbackId Callback identifier
  */

@@ -65,3 +65,19 @@ TEST_CASE("Repeated callback") {
     server.runIterate();
     CHECK(counter == counterBeforeRemove);
 }
+
+TEST_CASE("Repeated callback removes itself") {
+    Server server;
+    CallbackId id = 0;
+    size_t counter = 0;
+    id = addRepeatedCallback(
+        server,
+        [&] {
+            removeCallback(server, id);
+            ++counter;  // access captures after removal (use-after-free detected by ASan)
+        },
+        1
+    );
+    runIterateUntil(server, [] { return false; }, 50);
+    CHECK(counter == 1);
+}

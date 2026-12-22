@@ -105,7 +105,7 @@ void changeRepeatedCallbackInterval(
 template <typename T>
 void removeCallback(T& connection, CallbackId callbackId) {
     CallbackFunctions<T>::removeCallback(connection.handle(), callbackId);
-    detail::getContext(connection).callbacks.erase(callbackId);
+    detail::getContext(connection).callbacks.markStale(callbackId);
 }
 
 // explicit template instantiations

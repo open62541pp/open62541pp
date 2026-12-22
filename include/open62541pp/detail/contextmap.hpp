@@ -59,15 +59,18 @@ public:
         return map_.insert_or_assign(key, std::move(item)).first->second.get();
     }
 
-    size_t erase(Key key) {
+    /// Mark element as stale, it will be erased with the next call of `eraseStale`
+    void markStale(Key key) {
         auto lock = acquireLock();
-        return map_.erase(key);
+        if (auto it = map_.find(key); it != map_.end()) {
+            it->second->stale = true;
+        }
     }
 
     size_t eraseStale() {
-        const size_t count = map_.size();
         if constexpr (IsStaleable<Item>::value) {
             auto lock = acquireLock();
+            const size_t count = map_.size();
             for (auto it = map_.begin(); it != map_.end();) {
                 if (it->second->stale) {
                     it = map_.erase(it);
@@ -75,8 +78,9 @@ public:
                     ++it;
                 }
             }
+            return count - map_.size();
         }
-        return count - map_.size();
+        return 0;
     }
 
     bool contains(Key key) const {

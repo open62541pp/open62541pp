@@ -679,6 +679,9 @@ auto deleteMonitoredItemsAsync(
 
 /**
  * Delete a monitored item from a subscription.
+ * A monitored item callback may delete its own monitored item, but must not create or list
+ * monitored items afterwards within the same invocation (this would free the context of the
+ * running callback).
  *
  * @param connection Instance of type Server or Client
  * @param subscriptionId Identifier of the subscription returned by @ref createSubscription.

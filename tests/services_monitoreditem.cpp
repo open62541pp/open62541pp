@@ -362,5 +362,24 @@ TEST_CASE("MonitoredItem service set (server)") {
         CAPTURE(monId);
         CHECK(services::deleteMonitoredItem(server, 0U, monId).isGood());
     }
+
+    SECTION("deleteMonitoredItem within data change callback") {
+        size_t notificationCount = 0;
+        const auto result = services::createMonitoredItemDataChange(
+            server,
+            0U,
+            {id, AttributeId::Value},
+            MonitoringMode::Reporting,
+            monitoringParameters,
+            [&](IntegerId subId, IntegerId monId, const DataValue&) {
+                services::deleteMonitoredItem(server, subId, monId).throwIfBad();
+                notificationCount++;  // access captures after deletion (use-after-free with ASan)
+            },
+            {}
+        );
+        REQUIRE(result.statusCode().isGood());
+        services::writeValue(server, id, Variant(11.11)).throwIfBad();
+        CHECK(runIterateUntil(server, [&] { return notificationCount > 0; }));
+    }
 }
 #endif
