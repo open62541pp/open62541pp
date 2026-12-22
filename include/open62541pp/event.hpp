@@ -6,12 +6,17 @@
 #include "open62541pp/types.hpp"
 #include "open62541pp/ua/nodeids.hpp"
 
+struct UA_Server;
+
 namespace opcua {
 
 class Server;
 
 /**
  * Create and trigger events.
+ *
+ * The Event owns its node representation and deletes it on destruction. Therefore, Event objects
+ * can be moved but not copied. The Event must not outlive its Server.
  *
  * @see https://reference.opcfoundation.org/Core/Part3/v105/docs/4.7
  * @see https://reference.opcfoundation.org/Core/Part5/v105/docs/6.4.2
@@ -24,21 +29,17 @@ public:
     /// Delete the node representation of the event.
     ~Event();
 
-    Event(const Event&) = default;
+    Event(const Event&) = delete;
     Event(Event&&) noexcept = default;
 
     Event& operator=(const Event&) = delete;
     Event& operator=(Event&&) noexcept = delete;
 
     /// Get the server instance.
-    Server& connection() noexcept {
-        return *connection_;
-    }
+    Server& connection() noexcept;
 
     /// Get the server instance.
-    const Server& connection() const noexcept {
-        return *connection_;
-    }
+    const Server& connection() const noexcept;
 
     /// Get the NodeId of the underlying node representation.
     const NodeId& id() const noexcept {
@@ -70,7 +71,7 @@ public:
     [[nodiscard]] NodeId release() noexcept;
 
 private:
-    Server* connection_;
+    UA_Server* native_;
     NodeId id_;
 };
 
