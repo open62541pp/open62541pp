@@ -1,4 +1,5 @@
 #include <chrono>
+#include <stdexcept>
 #include <string_view>
 #include <thread>
 
@@ -10,6 +11,9 @@
 #include "open62541pp/plugin/accesscontrol_default.hpp"
 #include "open62541pp/plugin/create_certificate.hpp"
 #include "open62541pp/server.hpp"
+#include "open62541pp/services/attribute_highlevel.hpp"
+#include "open62541pp/services/subscription.hpp"
+#include "open62541pp/ua/nodeids.hpp"
 
 #include "helper/server_runner.hpp"
 
@@ -79,6 +83,66 @@ TEST_CASE("Client constructors") {
     SECTION("From native (nullptr)") {
         UA_Client* native{nullptr};
         CHECK_THROWS(Client{native});
+    }
+}
+
+TEST_CASE("Client move assignment") {
+    Server server;
+    ServerRunner serverRunner{server};
+    Client client;
+    client.connect(localServerUrl);
+    UA_Client* native = client.handle();
+
+#ifdef UA_ENABLE_SUBSCRIPTIONS
+    SECTION("Delete callbacks of the old client are invoked") {
+        bool subDeleted = false;
+        Client* wrapper = nullptr;
+        const auto sub = services::createSubscription(
+            client,
+            services::SubscriptionParameters{},
+            true,
+            {},
+            [&](IntegerId) {
+                subDeleted = true;
+                wrapper = asWrapper(native);
+            }
+        );
+        REQUIRE(sub.responseHeader().serviceResult().isGood());
+
+        client = Client{};
+        CHECK(subDeleted);
+        // callbacks during teardown see the local that owns the old state
+        CHECK(wrapper != nullptr);
+        CHECK(wrapper != &client);
+    }
+#endif
+
+    SECTION("State callbacks are invoked for their own client only") {
+        int oldDisconnected = 0;
+        client.onDisconnected([&] { oldDisconnected++; });
+
+        Client other;
+        other.connect(localServerUrl);
+        int disconnected = 0;
+        other.onDisconnected([&] { disconnected++; });
+
+        client = std::move(other);
+        CHECK(oldDisconnected == 1);
+        CHECK(disconnected == 0);
+        CHECK(client.isConnected());
+
+        client.disconnect();  // before `disconnected` goes out of scope
+        CHECK(disconnected == 1);
+    }
+
+    SECTION("Exception in async handler of the old client is discarded") {
+        services::readValueAsync(
+            client,
+            VariableId::Server_ServerStatus_CurrentTime,
+            [](Result<Variant>&) { throw std::runtime_error{"Error"}; }
+        );
+        client = Client{};
+        CHECK_FALSE(client.isConnected());
     }
 }
 
